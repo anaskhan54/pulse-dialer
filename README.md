@@ -23,7 +23,21 @@ privapp-permissions allowlist. That lets it record calls in-process with
   </tr>
 </table>
 
-Names and numbers in the screenshots are made up.
+### AI call assistant
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/ai-call.webp" width="240" alt="AI talking, with live captions"><br>AI talking, with live captions</td>
+    <td align="center"><img src="docs/screenshots/ai-calls.webp" width="240" alt="AI calls with summaries"><br>AI calls with summaries</td>
+    <td align="center"><img src="docs/screenshots/ai-conversation.webp" width="240" alt="The whole conversation"><br>The whole conversation</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/long-press.webp" width="240" alt="Long-press a contact"><br>Long-press a contact</td>
+    <td align="center"><img src="docs/screenshots/ai-task.webp" width="240" alt="Tell the AI what to ask"><br>Tell the AI what to ask</td>
+  </tr>
+</table>
+
+Names, numbers and conversations in the screenshots are made up.
 
 ## Features
 
@@ -63,7 +77,7 @@ Names and numbers in the screenshots are made up.
   Settings. Recording follows the call, not the screen, so it also works for calls
   answered from the notification. Each file covers one call; swapping calls starts a new one.
 - **AI call assistant** — an AI can answer, take over or make a call for you, in Hindi by
-  default. See [below](#ai-call-assistant).
+  default. See [how it works](#how-the-ai-call-assistant-works).
 - **Long-press a contact, search result or recent call** — Call, Call with AI, Copy number.
 - **No bloat** — Kotlin + framework Views (no Compose/Material/analytics/trackers),
   release APK ≈ 6 MB.
@@ -103,7 +117,7 @@ app/src/main/
     agent/AiCallStore.kt, AiCallActivity.kt  Saved AI calls: summary and conversation
 ```
 
-## AI call assistant
+## How the AI call assistant works
 
 Uses Gemini Live, a speech-to-speech model, directly from the phone.
 
@@ -133,7 +147,7 @@ gemini.key=YOUR_KEY
 of the call if you tap Give to AI. On Gemini's free tier Google may use it to improve its products.
 Tell the other person, and check the law on recording and AI calls where you live.
 
-### How privileged recording works
+## How privileged recording works
 
 Android only lets privileged callers use `AudioSource.VOICE_CALL`. Pulse gets that
 access the same way a stock system dialer does:
