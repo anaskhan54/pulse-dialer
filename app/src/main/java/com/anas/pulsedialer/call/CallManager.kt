@@ -8,6 +8,7 @@ import android.telecom.CallAudioState
 import android.telecom.DisconnectCause
 import android.telecom.VideoProfile
 import android.widget.Toast
+import com.anas.pulsedialer.agent.CallAgent
 import com.anas.pulsedialer.rec.RecordingManager
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -87,6 +88,7 @@ object CallManager {
                 .toSet()
             RecordingManager.stopIfCallGone(liveKeys)
             CallRecorder.update()
+            CallAgent.update()
             listeners.forEach { it.onCallStateChanged() }
         }
     }
@@ -386,7 +388,10 @@ object CallManager {
         postNotify()
     }
 
-    fun toggleMute() = setMuted(!isMuted())
+    /** While the AI is talking, only "Take over" may open the microphone. */
+    fun toggleMute() {
+        if (!CallAgent.holdsMic()) setMuted(!isMuted())
+    }
 
     fun setSpeaker(on: Boolean) {
         if (ongoingCall() == null && primaryCall() == null) return

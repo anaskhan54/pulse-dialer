@@ -25,11 +25,13 @@ import android.widget.TextView
 import android.widget.Toast
 import com.anas.pulsedialer.PulseApp
 import com.anas.pulsedialer.R
+import com.anas.pulsedialer.agent.CallAgent
 import com.anas.pulsedialer.rec.RecordingManager
 import com.anas.pulsedialer.ui.AvatarView
 import com.anas.pulsedialer.ui.color
 import com.anas.pulsedialer.ui.dp
 import com.anas.pulsedialer.ui.formatClock
+import com.anas.pulsedialer.ui.instructionDialog
 import com.anas.pulsedialer.ui.ovalDrawable
 import com.anas.pulsedialer.ui.ovalRipple
 
@@ -59,6 +61,15 @@ class InCallActivity : Activity() {
     private lateinit var incomingControls: LinearLayout
     private lateinit var endCallBtn: FrameLayout
     private lateinit var dtmfPad: GridLayout
+
+    private lateinit var aiCard: LinearLayout
+    private lateinit var aiWho: TextView
+    private lateinit var aiCaption: TextView
+    private lateinit var aiBtn: LinearLayout
+    private lateinit var aiIcon: ImageView
+    private lateinit var aiText: TextView
+    private var aiAnswer: View? = null
+    private var noteDialog: AlertDialog? = null
 
     private var muteCtrl: Control? = null
     private var speakerCtrl: Control? = null
@@ -154,6 +165,7 @@ class InCallActivity : Activity() {
         simDialog?.dismiss()
         postDialDialog?.dismiss()
         audioDialog?.dismiss()
+        noteDialog?.dismiss()
         super.onDestroy()
     }
 
@@ -184,6 +196,12 @@ class InCallActivity : Activity() {
         incomingControls = findViewById(R.id.incomingControls)
         endCallBtn = findViewById(R.id.endCallBtn)
         dtmfPad = findViewById(R.id.dtmfPad)
+        aiCard = findViewById(R.id.aiCard)
+        aiWho = findViewById(R.id.aiWho)
+        aiCaption = findViewById(R.id.aiCaption)
+        aiBtn = findViewById(R.id.aiBtn)
+        aiIcon = findViewById(R.id.aiIcon)
+        aiText = findViewById(R.id.aiText)
     }
 
     private fun applyInsets() {
@@ -195,7 +213,7 @@ class InCallActivity : Activity() {
     }
 
     private fun buildControls() {
-        muteCtrl = makeControl("Mute", R.drawable.ic_mic_off) { CallManager.toggleMute() }
+        muteCtrl = makeControl("Mute", R.drawable.ic_mic_off) { onMuteClick() }
         speakerCtrl = makeControl("Speaker", R.drawable.ic_speaker) { onAudioClick() }
         holdCtrl = makeControl("Hold", R.drawable.ic_pause) { CallManager.toggleHold() }
         recordCtrl = makeControl("Record", R.drawable.ic_record) { onRecordClick() }
@@ -284,7 +302,10 @@ class InCallActivity : Activity() {
     private fun buildIncomingControls() {
         val answer = makeBigButton("Answer", R.drawable.ic_call, R.color.accent, R.color.accent_ink) { CallManager.answer() }
         val decline = makeBigButton("Decline", R.drawable.ic_call_end, R.color.red, R.color.white) { CallManager.reject() }
+        val ai = makeBigButton("AI answer", R.drawable.ic_ai, R.color.surface_high, R.color.accent) { CallAgent.answerWithAi() }
+        aiAnswer = ai
         incomingControls.addView(answer)
+        incomingControls.addView(ai)
         incomingControls.addView(decline)
     }
 
@@ -342,11 +363,92 @@ class InCallActivity : Activity() {
 
     private fun setupListeners() {
         endCallBtn.setOnClickListener { CallManager.hangup() }
+        aiBtn.setOnClickListener {
+            if (CallAgent.state == CallAgent.State.OFF && !CallAgent.isWaiting()) showHandOverDialog() else CallAgent.takeOver()
+        }
         otherCallBanner.setOnClickListener {
             val current = CallManager.primaryCall()
             if (current != null && current.state != Call.STATE_RINGING) {
                 CallManager.swapCalls()
             }
+        }
+    }
+
+    private fun onMuteClick() {
+        if (CallAgent.holdsMic()) {
+            Toast.makeText(this, "Tap Take over to speak", Toast.LENGTH_SHORT).show()
+        } else {
+            CallManager.toggleMute()
+        }
+    }
+
+    /** Asks what the AI should do before it takes over. The call goes on meanwhile. */
+    private fun showHandOverDialog() {
+        val quick = arrayOf(
+            "Continue the conversation" to "बातचीत जहाँ है, वहीं से आगे बढ़ाएँ।",
+            "Say I'm busy, take a message" to "बताएँ कि अनस अभी busy हैं, और उनके लिए message ले लें।",
+            "Say I'll call back, end the call" to "बताएँ कि अनस बाद में कॉल करेंगे, फिर bye बोलकर कॉल ख़त्म करें।",
+            "Type an instruction…" to "",
+        )
+        noteDialog = AlertDialog.Builder(this, R.style.DialogTheme)
+            .setTitle("What should the AI do?")
+            .setItems(quick.map { it.first }.toTypedArray()) { _, i ->
+                if (i < quick.lastIndex) CallAgent.handOver(quick[i].second) else showInstructionDialog()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showInstructionDialog() {
+        noteDialog = instructionDialog(this, "Give to AI") { CallAgent.handOver(it) }
+    }
+
+    private fun updateAgent(ringing: Boolean, active: Boolean) {
+        val available = CallAgent.isAvailable()
+        val agent = CallAgent.state
+        aiAnswer?.visibility = if (available) View.VISIBLE else View.GONE
+        aiBtn.visibility = if (!ringing && available && (active || agent != CallAgent.State.OFF || CallAgent.isWaiting())) View.VISIBLE else View.GONE
+        val waiting = agent == CallAgent.State.OFF && CallAgent.isWaiting()
+        val on = agent != CallAgent.State.OFF || waiting
+        aiText.text = when (agent) {
+            CallAgent.State.OFF -> if (waiting) "I'll talk instead" else "Give to AI"
+            CallAgent.State.CONNECTING -> "Cancel AI"
+            CallAgent.State.ON, CallAgent.State.LOST -> "Take over"
+        }
+        val ink = color(if (on) R.color.accent_ink else R.color.accent)
+        aiText.setTextColor(ink)
+        aiIcon.setColorFilter(ink)
+        aiBtn.background = getDrawable(R.drawable.bg_pill)?.mutate()?.apply {
+            setTint(color(if (on) R.color.accent else R.color.surface_high))
+        }
+        aiCard.visibility = if (on && !ringing) View.VISIBLE else View.GONE
+        val lost = agent == CallAgent.State.LOST
+        val (who, text) = when {
+            lost -> "AI dropped out" to "Your mic is still off. Tap Take over to speak."
+            waiting -> "AI is ready" to "It will talk when the call connects."
+            agent == CallAgent.State.CONNECTING ->
+                if (CallAgent.isCatchingUp) "AI is catching up" to "Reading the conversation so far. Keep talking."
+                else "AI is joining" to "One moment…"
+            CallAgent.caption.isEmpty() -> "AI is on the call" to "Listening…"
+            CallAgent.captionFromAgent -> "AI" to CallAgent.caption
+            else -> callerName.text.toString() to CallAgent.caption
+        }
+        aiWho.text = who
+        aiWho.setTextColor(
+            color(
+                when {
+                    lost -> R.color.amber
+                    agent == CallAgent.State.ON && CallAgent.caption.isNotEmpty() && !CallAgent.captionFromAgent -> R.color.text_secondary
+                    else -> R.color.accent
+                }
+            )
+        )
+        aiCaption.text = text
+        if (CallAgent.holdsMic()) {
+            topModeLabel.text = if (agent == CallAgent.State.ON) "AI is talking for you" else topModeLabel.text
+            muteCtrl?.label?.text = "Mic off"
+        } else {
+            muteCtrl?.label?.text = "Mute"
         }
     }
 
@@ -612,6 +714,7 @@ class InCallActivity : Activity() {
             RecordingManager.stopIfActive()
         }
 
+        updateAgent(ringing, state == Call.STATE_ACTIVE)
         setControlStyle(muteCtrl, CallManager.isMuted())
         updateAudio(ringing)
         setControlStyle(holdCtrl, state == Call.STATE_HOLDING)

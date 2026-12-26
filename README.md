@@ -56,11 +56,15 @@ Names and numbers in the screenshots are made up.
   `On hold · Name · Number  Swap` pill to switch between calls; ending the active call
   automatically resumes a single held call.
 - **Call recording** — in-process `AudioRecord` with `MediaRecorder.AudioSource.VOICE_CALL`
-  (falling back to `VOICE_COMMUNICATION` / `MIC`). Recordings are 44.1 kHz mono 16-bit
-  WAV, saved in the app's private files dir (`files/recordings/`), with in-app playback,
+  (falling back to `VOICE_COMMUNICATION` / `MIC`). Calls are recorded
+  as WAV and turned into AAC (`.m4a`, about 15 times smaller) when they end, saved in the
+  app's private files dir (`files/recordings/`), with in-app playback,
   share and delete. Manual Record/Stop button, plus optional auto-record toggle in
   Settings. Recording follows the call, not the screen, so it also works for calls
   answered from the notification. Each file covers one call; swapping calls starts a new one.
+- **AI call assistant** — an AI can answer, take over or make a call for you, in Hindi by
+  default. See [below](#ai-call-assistant).
+- **Long-press a contact, search result or recent call** — Call, Call with AI, Copy number.
 - **No bloat** — Kotlin + framework Views (no Compose/Material/analytics/trackers),
   release APK ≈ 6 MB.
 
@@ -87,8 +91,47 @@ app/src/main/
     call/MissedCallReceiver.kt  Takes over missed-call notifications from Telecom
     call/CallWaitingTone.kt         Earpiece call-waiting double-beep (repeats 10s)
     rec/InProcessRecorder.kt AudioRecord VOICE_CALL → WAV (inside the app process)
-    rec/RecordingManager.kt  Recording lifecycle, WAV listing/duration
+    rec/RecordingManager.kt  Recording lifecycle, listing/duration
+    rec/RecordingCompressor.kt  WAV → AAC after the call; the WAV goes only once the copy is checked
+    agent/CallAgent.kt       AI on a call: start, take over, lost connection, hang up
+    agent/AgentSession.kt    Connects call audio to the AI and back
+    agent/GeminiLive.kt      Speech-to-speech WebSocket session
+    agent/AgentPrompt.kt     What the AI is told (Hindi)
+    agent/CallCapture.kt     One capture of the call, shared by recorder and AI
+    agent/CallVoice.kt       Plays the AI's voice into the call (Telephony Tx)
+    agent/CallMemory.kt      Last 5 minutes of the call, in memory only
+    agent/AiCallStore.kt, AiCallActivity.kt  Saved AI calls: summary and conversation
 ```
+
+## AI call assistant
+
+Uses Gemini Live, a speech-to-speech model, directly from the phone.
+
+| | |
+|---|---|
+| **AI answer** | On an incoming call: the AI greets the caller and takes a message. |
+| **Give to AI** | During a call: continue the conversation, say you're busy, say you'll call back, or type your own instruction. The AI is told what was said in the last 5 minutes. |
+| **Call with AI** | Long-press the call button or a contact and type what to ask. |
+| **Take over** | The AI stops and your microphone comes back on. |
+
+Live captions show during the call. Afterwards the **AI calls** tab has a summary and the whole
+conversation. While the AI talks, your microphone is muted and its voice goes straight into the
+call, which needs `MODIFY_PHONE_STATE` from the privapp allowlist. The AI introduces itself as an AI.
+
+**Setup:** put your own [Gemini API key](https://aistudio.google.com/apikey) in `local.properties`,
+which git ignores, and build:
+
+```properties
+gemini.key=YOUR_KEY
+```
+
+- Without a key the app builds and works, but without the AI.
+- **The key is built into the APK and can be extracted from it. Don't share an APK built with your key.**
+- The assistant's name and greeting are in `AgentPrompt.kt`; change them to yours.
+
+**Privacy:** call audio goes to Google only when you use the AI, including up to the last 5 minutes
+of the call if you tap Give to AI. On Gemini's free tier Google may use it to improve its products.
+Tell the other person, and check the law on recording and AI calls where you live.
 
 ### How privileged recording works
 
@@ -106,7 +149,7 @@ access the same way a stock system dialer does:
   is never scanned by PackageManager. The APK and XML are also copied to
   `/data/pulse_priv_assets/` because KernelSU/Zygisk hides module-path bind mounts
   from app processes.
-- The allowlist grants `CAPTURE_AUDIO_OUTPUT` to `com.anas.pulsedialer` at boot.
+- The allowlist grants `CAPTURE_AUDIO_OUTPUT` and `MODIFY_PHONE_STATE` to `com.anas.pulsedialer` at boot.
   PackageManager reconciles the existing package record to the system APK (same
   signer/version), keeping data, runtime permissions and the default-dialer role.
 - No daemon, socket, token, or `su` prompt is involved. Recording runs inside the
@@ -136,7 +179,7 @@ Release is signed with the local debug keystore.
 - KernelSU module: `/data/adb/modules/pulse_priv/` (module.prop,
   `post-fs-data.sh`, `PulseDialer.apk`, `privapp-permissions-pulse.xml`, `bindrec`).
 - System app path: `/system/priv-app/PulseDialer/PulseDialer.apk` (via overlay at boot).
-- Permissions: `CAPTURE_AUDIO_OUTPUT` via privapp allowlist; runtime permissions
+- Permissions: `CAPTURE_AUDIO_OUTPUT` and `MODIFY_PHONE_STATE` via privapp allowlist; runtime permissions
   (contacts, call log, phone, answer calls, notifications, record audio) already granted.
 - Default dialer role: `com.anas.pulsedialer`.
 - Stock Google Dialer (`com.google.android.dialer`): uninstalled for user 0

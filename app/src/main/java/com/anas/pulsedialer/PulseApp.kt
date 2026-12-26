@@ -2,6 +2,7 @@ package com.anas.pulsedialer
 
 import android.app.Application
 import android.content.Context
+import com.anas.pulsedialer.agent.CallAgent
 import com.anas.pulsedialer.call.CallRecorder
 import com.anas.pulsedialer.call.NotificationController
 import com.anas.pulsedialer.call.ProximityLock
@@ -23,6 +24,7 @@ class PulseApp : Application() {
         NotificationController.init(this)
         ProximityLock.init(this)
         CallRecorder.init(this)
+        CallAgent.init(this)
         // An incoming call can start the process without MainActivity; names are needed then too.
         contacts.load()
     }

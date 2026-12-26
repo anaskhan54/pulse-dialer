@@ -12,6 +12,7 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 
@@ -56,11 +57,27 @@ object RecordingManager {
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
     private val main = Handler(Looper.getMainLooper())
     private val executor = Executors.newSingleThreadExecutor()
+    private val compressor = Executors.newSingleThreadExecutor()
+    private val durations = ConcurrentHashMap<String, Long>()
 
     fun init(context: Context) {
         appContext = context.applicationContext
         val dir = File(context.filesDir, "recordings")
         dir.mkdirs()
+        compressFinished()
+    }
+
+    /** Shrinks finished WAV recordings, including any left over from an earlier run. */
+    private fun compressFinished() {
+        val ctx = appContext ?: return
+        compressor.execute {
+            // Listed before checking the state, so a recording started later is never touched.
+            val done = recordingsDir(ctx).listFiles { f -> f.name.endsWith(".wav") }.orEmpty()
+            for (f in done.sorted()) {
+                if (state != State.IDLE) return@execute
+                if (RecordingCompressor.compress(f)) main.post { listeners.forEach { it.invoke() } }
+            }
+        }
     }
 
     fun recordingsDir(context: Context): File = File(context.filesDir, "recordings").apply { mkdirs() }
@@ -94,10 +111,10 @@ object RecordingManager {
         errorMessage = null
         recordingCallKey = callKey
         setState(State.STARTING)
-        val safe = number.filter { it.isDigit() || it == '+' }.take(20).ifEmpty { "unknown" }
+        val safe = safeNumber(number)
         executor.execute {
             val file = File(dir, "rec_${System.currentTimeMillis()}_${safe}.wav")
-            val rec = InProcessRecorder(file, 44100) { reason ->
+            val rec = InProcessRecorder(app, file, 44100) { reason ->
                 // Capture ended by itself (audio error, storage full): save what there is.
                 // Via the executor, so the start task has finished publishing its state.
                 executor.execute {
@@ -139,6 +156,7 @@ object RecordingManager {
             startedElapsed = 0L
             recordingCallKey = 0
             setState(State.IDLE)
+            compressFinished()
         }
     }
 
@@ -159,12 +177,37 @@ object RecordingManager {
         onResult(isPrivilegedRecordingAvailable())
     }
 
+    private fun recordingFiles(context: Context): List<File> =
+        recordingsDir(context).listFiles { f -> f.name.endsWith(".wav") || f.name.endsWith(".m4a") }.orEmpty().toList()
+
+    fun recordingSizes(context: Context): List<Long> = recordingFiles(context).map { it.length() }
+
+    /** The recording made during a call with [number] between [start] and [end]. */
+    fun findRecording(context: Context, number: String, start: Long, end: Long): File? = recordingFiles(context)
+        .filter { f ->
+            val parts = f.nameWithoutExtension.split("_")
+            val at = parts.getOrNull(1)?.toLongOrNull() ?: return@filter false
+            at in start - 5_000..end && parts.getOrNull(2) == safeNumber(number)
+        }.maxByOrNull { it.length() }
+
+    private fun safeNumber(number: String) = number.filter { it.isDigit() || it == '+' }.take(20).ifEmpty { "unknown" }
+
+    private fun duration(f: File): Long {
+        if (f.name.endsWith(".wav")) return wavDuration(f)
+        return durations.getOrPut(f.path) {
+            try {
+                RecordingCompressor.durationMs(f)
+            } catch (_: Exception) {
+                0L
+            }
+        }
+    }
+
     fun listRecordings(context: Context): List<RecordingItem> {
-        val dir = recordingsDir(context)
         val app = PulseApp.get(context)
-        val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".wav") } ?: return emptyList()
+        val files = recordingFiles(context)
         return files.sortedByDescending { it.lastModified() }.map { f ->
-            val parts = f.name.removeSuffix(".wav").split("_")
+            val parts = f.nameWithoutExtension.split("_")
             val ts = parts.getOrNull(1)?.toLongOrNull() ?: f.lastModified()
             val number = parts.drop(2).joinToString("_").takeIf { it.isNotBlank() && it != "unknown" } ?: ""
             val name = if (number.isNotEmpty()) app.contacts.lookupName(number) else null
@@ -172,7 +215,7 @@ object RecordingManager {
                 file = f,
                 number = number,
                 name = name,
-                durationMs = wavDuration(f),
+                durationMs = duration(f),
                 size = f.length(),
                 date = ts,
             )

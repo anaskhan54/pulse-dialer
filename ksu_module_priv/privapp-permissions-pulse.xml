@@ -2,5 +2,6 @@
 <permissions>
     <privapp-permissions package="com.anas.pulsedialer">
         <permission name="android.permission.CAPTURE_AUDIO_OUTPUT" />
+        <permission name="android.permission.MODIFY_PHONE_STATE" />
     </privapp-permissions>
 </permissions>

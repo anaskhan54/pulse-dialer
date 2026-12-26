@@ -115,6 +115,10 @@ else
     echo "GoogleDialer path absent (stock image already clean)"
 fi
 
+# PackageManager skips re-reading an APK whose folder looks older than its cached manifest, and the
+# clock is still in 1970 here, so an updated Pulse would keep its old version and permissions.
+rm -f /data/system/package_cache/*/PulseDialer-*
+
 # ---------- 4) Only after both overlays verified, drop the /data/app copy ----------
 # (PMS reconciles the existing package record to the system APK; signature and
 # version match, so data/permissions/role are kept.)

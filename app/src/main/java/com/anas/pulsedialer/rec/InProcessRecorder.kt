@@ -1,16 +1,21 @@
 package com.anas.pulsedialer.rec
 
+import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.util.Log
+import com.anas.pulsedialer.agent.CallCapture
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 /**
- * In-process call recorder. Uses AudioRecord with MediaRecorder.AudioSource.VOICE_CALL
+ * In-process call recorder. Records from [CallCapture], which it shares with the AI agent, and
+ * only if that is unavailable opens its own AudioRecord with MediaRecorder.AudioSource.VOICE_CALL
  * (falling back to VOICE_COMMUNICATION / MIC), which captures both sides of a call.
  *
  * VOICE_CALL capture requires CAPTURE_AUDIO_OUTPUT, a privileged permission granted
@@ -18,6 +23,7 @@ import java.nio.ByteOrder
  * allowlist. No root daemon or socket is involved.
  */
 class InProcessRecorder(
+    private val context: Context,
     private val output: File,
     private val requestedRate: Int = 44100,
     private val onEndedEarly: (String) -> Unit = {},
@@ -47,6 +53,7 @@ class InProcessRecorder(
             output.parentFile?.mkdirs()
         } catch (_: Exception) {
         }
+        if (startShared()) return true
         val sources = intArrayOf(
             MediaRecorder.AudioSource.VOICE_CALL,
             MediaRecorder.AudioSource.VOICE_COMMUNICATION,
@@ -139,6 +146,85 @@ class InProcessRecorder(
         }
         error = lastError
         return false
+    }
+
+    /** Records both sides of the shared call capture, mixed to mono. */
+    private fun startShared(): Boolean {
+        val chunks = LinkedBlockingQueue<ByteArray>()
+        var lost: String? = null
+        val sink = object : CallCapture.Sink {
+            override fun onAudio(data: ShortArray, frames: Int) {
+                val out = ByteArray(frames * 2)
+                for (i in 0 until frames) {
+                    val v = (data[i * 2] + data[i * 2 + 1]).coerceIn(-32768, 32767)
+                    out[i * 2] = v.toByte()
+                    out[i * 2 + 1] = (v shr 8).toByte()
+                }
+                chunks.add(out)
+            }
+
+            override fun onLost(reason: String) {
+                lost = reason
+                chunks.add(ByteArray(0))
+            }
+        }
+        val raf = try {
+            RandomAccessFile(output, "rw").also {
+                it.setLength(0)
+                writeWavHeader(it, CallCapture.RATE, 0)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "open output: ${e.message}")
+            return false
+        }
+        if (!CallCapture.add(context, sink)) {
+            raf.close()
+            return false
+        }
+        stopRequested = false
+        sourceUsed = MediaRecorder.AudioSource.VOICE_CALL
+        rateUsed = CallCapture.RATE
+        thread = Thread({
+            var total = 0L
+            var headerAt = 0L
+            var failure: String? = null
+            try {
+                while (failure == null && (!stopRequested || chunks.isNotEmpty())) {
+                    val c = chunks.poll(100, TimeUnit.MILLISECONDS) ?: continue
+                    if (c.isEmpty()) {
+                        failure = lost
+                        continue
+                    }
+                    raf.write(c)
+                    total += c.size
+                    // Keep the header valid so the file is playable even if the process dies.
+                    if (total - headerAt >= CallCapture.RATE * 2L * HEADER_EVERY_S) {
+                        headerAt = total
+                        raf.seek(0)
+                        writeWavHeader(raf, CallCapture.RATE, total)
+                        raf.seek(44 + total)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "write loop error", e)
+                failure = e.message ?: "write error"
+            }
+            CallCapture.remove(sink)
+            try {
+                raf.seek(0)
+                writeWavHeader(raf, CallCapture.RATE, total)
+                raf.close()
+            } catch (_: Exception) {
+            }
+            thread = null
+            Log.i(TAG, "recording stopped ($total bytes) -> $output")
+            if (failure != null && !stopRequested) onEndedEarly(failure)
+        }, "PulseRecWriter").also {
+            it.isDaemon = true
+            it.start()
+        }
+        Log.i(TAG, "recording started from the shared capture -> ${output.absolutePath}")
+        return true
     }
 
     fun stop() {

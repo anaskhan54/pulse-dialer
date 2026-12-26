@@ -10,6 +10,7 @@
     <color name="text_primary">#F2F6F4</color>
     <color name="text_secondary">#94A69F</color>
     <color name="text_tertiary">#62746D</color>
+    <color name="bubble_ours">#17382A</color>
     <color name="divider">#1C2722</color>
     <color name="red">#FF5F5F</color>
     <color name="red_dim">#5A1F1F</color>

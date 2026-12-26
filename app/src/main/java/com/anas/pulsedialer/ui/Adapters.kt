@@ -15,10 +15,13 @@ import com.anas.pulsedialer.CallEntry
 import com.anas.pulsedialer.Contact
 import com.anas.pulsedialer.R
 import com.anas.pulsedialer.RecordingItem
+import com.anas.pulsedialer.agent.AiCall
+import com.anas.pulsedialer.agent.AiCallActivity
 import java.io.File
 
 class ContactAdapter(
     private val onClick: (Contact) -> Unit,
+    private val onLongClick: (Contact) -> Unit,
 ) : ListAdapter<Contact, ContactAdapter.VH>(DIFF) {
 
     class VH(view: View) : RecyclerView.ViewHolder(view) {
@@ -45,6 +48,10 @@ class ContactAdapter(
         holder.number.text = if (!typeLabel.isNullOrBlank()) "$typeLabel · ${item.number}" else item.number
         holder.avatar.bind(item.contactId, item.name)
         holder.itemView.setOnClickListener { onClick(item) }
+        holder.itemView.setOnLongClickListener {
+            onLongClick(item)
+            true
+        }
     }
 
     companion object {
@@ -58,6 +65,7 @@ class ContactAdapter(
 class CallLogAdapter(
     private val lookup: (String) -> Contact?,
     private val onClick: (String) -> Unit,
+    private val onLongClick: (String) -> Unit,
 ) : ListAdapter<CallEntry, CallLogAdapter.VH>(DIFF) {
 
     class VH(view: View) : RecyclerView.ViewHolder(view) {
@@ -87,12 +95,50 @@ class CallLogAdapter(
         holder.meta.text = "${callTypeLabel(item.type)} · ${formatCallTime(item.date)}$duration"
         holder.avatar.bind(contact?.contactId ?: -1L, displayName)
         holder.itemView.setOnClickListener { onClick(item.number) }
+        holder.itemView.setOnLongClickListener {
+            onLongClick(item.number)
+            true
+        }
     }
 
     companion object {
         private val DIFF = object : DiffUtil.ItemCallback<CallEntry>() {
             override fun areItemsTheSame(a: CallEntry, b: CallEntry) = a.id == b.id
             override fun areContentsTheSame(a: CallEntry, b: CallEntry) = a == b
+        }
+    }
+}
+
+class AiCallsAdapter(
+    private val lookup: (String) -> Contact?,
+    private val onClick: (AiCall) -> Unit,
+) : ListAdapter<AiCall, AiCallsAdapter.VH>(DIFF) {
+
+    class VH(view: View) : RecyclerView.ViewHolder(view) {
+        val avatar: AvatarView = view.findViewById(R.id.avatar)
+        val name: TextView = view.findViewById(R.id.name)
+        val meta: TextView = view.findViewById(R.id.meta)
+        val summary: TextView = view.findViewById(R.id.summary)
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
+        VH(LayoutInflater.from(parent.context).inflate(R.layout.item_ai_call, parent, false))
+
+    override fun onBindViewHolder(holder: VH, position: Int) {
+        val item = getItem(position)
+        val contact = lookup(item.number)
+        val name = contact?.name ?: item.number.ifBlank { "Unknown" }
+        holder.avatar.bind(contact?.contactId ?: -1L, name)
+        holder.name.text = name
+        holder.meta.text = "${AiCallActivity.label(item.mode)} · ${formatCallTime(item.start)}"
+        holder.summary.text = item.summary ?: "Tap to see the conversation"
+        holder.itemView.setOnClickListener { onClick(item) }
+    }
+
+    companion object {
+        private val DIFF = object : DiffUtil.ItemCallback<AiCall>() {
+            override fun areItemsTheSame(a: AiCall, b: AiCall) = a.id == b.id
+            override fun areContentsTheSame(a: AiCall, b: AiCall) = a == b
         }
     }
 }

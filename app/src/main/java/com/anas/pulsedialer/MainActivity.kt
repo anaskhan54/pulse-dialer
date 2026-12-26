@@ -6,6 +6,8 @@ import android.app.AlertDialog
 import android.app.Dialog
 import android.app.role.RoleManager
 import android.content.Intent
+import android.content.ClipboardManager
+import android.content.ClipData
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
@@ -33,6 +35,13 @@ import android.widget.LinearLayout
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import com.anas.pulsedialer.agent.AiCallActivity
+import com.anas.pulsedialer.agent.AiCallStore
+import com.anas.pulsedialer.agent.CallAgent
+import com.anas.pulsedialer.ui.AiCallsAdapter
+import com.anas.pulsedialer.ui.MenuAction
+import com.anas.pulsedialer.ui.instructionDialog
+import com.anas.pulsedialer.ui.numberMenu
 import androidx.core.content.FileProvider
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -79,6 +88,10 @@ class MainActivity : Activity() {
     private lateinit var contactsList: RecyclerView
     private lateinit var contactsEmpty: TextView
     private lateinit var contactSearch: EditText
+    private lateinit var aiCallsList: RecyclerView
+    private lateinit var aiCallsEmpty: View
+    private lateinit var aiCallsAdapter: AiCallsAdapter
+    private val loader = java.util.concurrent.Executors.newSingleThreadExecutor()
     private lateinit var recordingsList: RecyclerView
     private lateinit var recordingsEmpty: LinearLayout
     private lateinit var recServiceStatus: TextView
@@ -104,6 +117,7 @@ class MainActivity : Activity() {
     private var destroyed = false
     private var permissionSettingsNeeded = false
     private var settingsDialog: Dialog? = null
+    private var numberDialog: Dialog? = null
 
     private var mediaPlayer: MediaPlayer? = null
     private var playingPath: String? = null
@@ -172,6 +186,7 @@ class MainActivity : Activity() {
         app.contacts.load()
         reloadRecents()
         refreshRecordings()
+        refreshAiCalls()
         maybeRunPendingCall()
     }
 
@@ -190,9 +205,12 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         destroyed = true
         handler.removeCallbacksAndMessages(null)
+        loader.shutdown()
         stopPlayback()
         settingsDialog?.dismiss()
         settingsDialog = null
+        numberDialog?.dismiss()
+        numberDialog = null
         app.contacts.removeListener(contactsListener)
         app.callLog.stopObserving(callLogListener)
         RecordingManager.removeListener(recordingListener)
@@ -218,6 +236,8 @@ class MainActivity : Activity() {
         contactsList = findViewById(R.id.contactsList)
         contactsEmpty = findViewById(R.id.contactsEmpty)
         contactSearch = findViewById(R.id.contactSearch)
+        aiCallsList = findViewById(R.id.aiCallsList)
+        aiCallsEmpty = findViewById(R.id.aiCallsEmpty)
         recordingsList = findViewById(R.id.recordingsList)
         recordingsEmpty = findViewById(R.id.recordingsEmpty)
         recServiceStatus = findViewById(R.id.recServiceStatus)
@@ -228,6 +248,7 @@ class MainActivity : Activity() {
             findViewById(R.id.pageKeypad),
             findViewById(R.id.pageRecents),
             findViewById(R.id.pageContacts),
+            findViewById(R.id.pageAiCalls),
             findViewById(R.id.pageRecordings),
         )
     }
@@ -309,6 +330,14 @@ class MainActivity : Activity() {
             }
             true
         }
+        callBtn.setOnLongClickListener {
+            if (input.isEmpty()) fillLastNumber()
+            val number = input.toString()
+            if (number.isNotEmpty() && CallAgent.isAvailable()) {
+                askThenCallWithAi(number, app.contacts.lookupName(number) ?: number)
+            }
+            true
+        }
         callBtn.setOnClickListener {
             val number = input.toString()
             if (number.isEmpty()) {
@@ -387,7 +416,10 @@ class MainActivity : Activity() {
     private fun setupLists() {
         val lm1 = LinearLayoutManager(this)
         t9List.layoutManager = lm1
-        t9Adapter = ContactAdapter { callNumber(it.number) }
+        t9Adapter = ContactAdapter(
+            onClick = { callNumber(it.number) },
+            onLongClick = { showNumberMenu(it.number, it) },
+        )
         t9List.adapter = t9Adapter
         t9List.itemAnimator = null
 
@@ -396,13 +428,24 @@ class MainActivity : Activity() {
         callLogAdapter = CallLogAdapter(
             lookup = { app.contacts.lookup(it) },
             onClick = { callNumber(it) },
+            onLongClick = { showNumberMenu(it, app.contacts.lookup(it)) },
         )
         recentsList.adapter = callLogAdapter
 
         val lm3 = LinearLayoutManager(this)
         contactsList.layoutManager = lm3
-        contactsAdapter = ContactAdapter { callNumber(it.number) }
+        contactsAdapter = ContactAdapter(
+            onClick = { callNumber(it.number) },
+            onLongClick = { showNumberMenu(it.number, it) },
+        )
         contactsList.adapter = contactsAdapter
+
+        aiCallsList.layoutManager = LinearLayoutManager(this)
+        aiCallsAdapter = AiCallsAdapter(
+            lookup = { app.contacts.lookup(it) },
+            onClick = { startActivity(AiCallActivity.intent(this, it.id)) },
+        )
+        aiCallsList.adapter = aiCallsAdapter
 
         val lm4 = LinearLayoutManager(this)
         recordingsList.layoutManager = lm4
@@ -415,8 +458,8 @@ class MainActivity : Activity() {
     }
 
     private fun setupNav() {
-        val icons = intArrayOf(R.drawable.ic_keypad, R.drawable.ic_recents, R.drawable.ic_contacts, R.drawable.ic_recordings)
-        val labels = arrayOf("Keypad", "Recents", "Contacts", "Recordings")
+        val icons = intArrayOf(R.drawable.ic_keypad, R.drawable.ic_recents, R.drawable.ic_contacts, R.drawable.ic_ai, R.drawable.ic_recordings)
+        val labels = arrayOf("Keypad", "Recents", "Contacts", "AI calls", "Recordings")
         for (i in labels.indices) {
             val item = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -460,7 +503,7 @@ class MainActivity : Activity() {
     }
 
     private fun switchTab(index: Int) {
-        if (index != 3) stopPlayback()
+        if (index != 4) stopPlayback()
         currentTab = index
         pages.forEachIndexed { i, v -> v.visibility = if (i == index) View.VISIBLE else View.GONE }
         updateNavColors()
@@ -477,6 +520,10 @@ class MainActivity : Activity() {
                 applyContactFilter(contactQuery)
             }
             3 -> {
+                hideKeyboard()
+                refreshAiCalls()
+            }
+            4 -> {
                 hideKeyboard()
                 refreshRecordings()
             }
@@ -574,11 +621,27 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------------ RECORDINGS
 
     private fun refreshRecordings() {
-        val items = RecordingManager.listRecordings(this)
-        recordingsAdapter.submitList(items)
-        recordingsEmpty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
-        if (playingPath != null && items.none { it.file.absolutePath == playingPath }) stopPlayback()
         checkRecorderService()
+        loader.execute {
+            val items = RecordingManager.listRecordings(applicationContext)
+            runOnUiThread {
+                if (destroyed) return@runOnUiThread
+                recordingsAdapter.submitList(items)
+                recordingsEmpty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+                if (playingPath != null && items.none { it.file.absolutePath == playingPath }) stopPlayback()
+            }
+        }
+    }
+
+    private fun refreshAiCalls() {
+        loader.execute {
+            val items = AiCallStore.list(applicationContext)
+            runOnUiThread {
+                if (destroyed) return@runOnUiThread
+                aiCallsAdapter.submitList(items)
+                aiCallsEmpty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+            }
+        }
     }
 
     private fun checkRecorderService() {
@@ -667,7 +730,7 @@ class MainActivity : Activity() {
         try {
             val uri = FileProvider.getUriForFile(this, "$packageName.files", item.file)
             val send = Intent(Intent.ACTION_SEND).apply {
-                type = "audio/x-wav"
+                type = if (item.file.name.endsWith(".m4a")) "audio/mp4" else "audio/x-wav"
                 putExtra(Intent.EXTRA_STREAM, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
@@ -678,6 +741,34 @@ class MainActivity : Activity() {
     }
 
     // ------------------------------------------------------------------ CALLING
+
+    /** Long-press on a person in search results, Contacts or Recents. */
+    private fun showNumberMenu(raw: String, contact: Contact?) {
+        val number = sanitizeDialInput(raw)
+        if (number.isEmpty()) return
+        val name = contact?.name ?: raw
+        hideKeyboard()
+        val actions = ArrayList<MenuAction>()
+        actions.add(MenuAction(R.drawable.ic_call, "Call") { callNumber(number) })
+        if (CallAgent.isAvailable()) {
+            actions.add(MenuAction(R.drawable.ic_ai, "Call with AI") { askThenCallWithAi(number, name) })
+        }
+        actions.add(MenuAction(R.drawable.ic_copy, "Copy number") {
+            // Android 13 and later shows its own confirmation.
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Phone number", raw))
+            if (Build.VERSION.SDK_INT < 33) Toast.makeText(this, "Number copied", Toast.LENGTH_SHORT).show()
+        })
+        numberDialog?.dismiss()
+        numberDialog = numberMenu(this, contact?.contactId ?: -1L, name, raw, actions)
+    }
+
+    private fun askThenCallWithAi(number: String, who: String) {
+        numberDialog?.dismiss()
+        numberDialog = instructionDialog(this, "Call with AI", "AI calls $who") { task ->
+            CallAgent.prepareTask(number, task)
+            callNumber(number)
+        }
+    }
 
     private fun callNumber(raw: String) {
         val number = sanitizeDialInput(raw)
@@ -863,7 +954,7 @@ class MainActivity : Activity() {
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         })
         content.addView(TextView(this).apply {
-            text = "Pulse Dialer 1.2 · native T9 · offline"
+            text = "Pulse Dialer ${BuildConfig.VERSION_NAME}"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setTextColor(color(R.color.text_secondary))
             layoutParams = LinearLayout.LayoutParams(
@@ -945,16 +1036,15 @@ class MainActivity : Activity() {
         addRow("Recorder", recValue)
 
         // Storage row
-        val items = RecordingManager.listRecordings(this)
-        val totalBytes = items.sumOf { it.size }
+        val sizes = RecordingManager.recordingSizes(this)
         addRow("Recordings", TextView(this).apply {
-            text = if (items.isEmpty()) "None" else "${items.size} · ${formatSize(totalBytes)}"
+            text = if (sizes.isEmpty()) "None" else "${sizes.size} · ${formatSize(sizes.sum())}"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setTextColor(color(R.color.text_secondary))
         })
 
         content.addView(TextView(this).apply {
-            text = "Call recording uses a local root helper (VOICE_CALL). Nothing leaves this device."
+            text = "Recordings stay on this phone. When you use the AI on a call, that call's audio is sent to Google."
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setTextColor(color(R.color.text_tertiary))
             setLineSpacing(dp(2).toFloat(), 1f)
