@@ -8,6 +8,23 @@ via a KernelSU post-fs-data overlay, with `CAPTURE_AUDIO_OUTPUT` granted through
 privapp-permissions allowlist. That lets it record calls in-process with
 `AudioRecord(VOICE_CALL)` — no root daemon, no socket, no su prompt.
 
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/keypad.webp" width="240" alt="Keypad with T9 search"><br>Keypad with T9 search</td>
+    <td align="center"><img src="docs/screenshots/recents.webp" width="240" alt="Recents"><br>Recents</td>
+    <td align="center"><img src="docs/screenshots/contacts.webp" width="240" alt="Contacts"><br>Contacts</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/incoming.webp" width="240" alt="Incoming call"><br>Incoming call</td>
+    <td align="center"><img src="docs/screenshots/in-call.webp" width="240" alt="During a call"><br>During a call</td>
+    <td align="center"><img src="docs/screenshots/incoming-popup.webp" width="240" alt="Call pop-up over other apps"><br>Call pop-up over other apps</td>
+  </tr>
+</table>
+
+Names and numbers in the screenshots are made up.
+
 ## Features
 
 - **Keypad + T9 search** — type digits on the keypad and Pulse translates them through
