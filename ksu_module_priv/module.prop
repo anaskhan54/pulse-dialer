@@ -1,0 +1,6 @@
+id=pulse_priv
+name=Pulse Dialer privileged system app
+version=1.0 (priv-app overlay)
+versionCode=2
+author=local
+description=Installs Pulse Dialer into /system/priv-app via a tmpfs+bind overlay and grants CAPTURE_AUDIO_OUTPUT through a privapp-permissions allowlist, enabling in-process VOICE_CALL recording without any root daemon.

@@ -1,0 +1,35 @@
+# Build output
+build/
+.gradle/
+.kotlin/
+.cxx/
+.externalNativeBuild/
+captures/
+*.apk
+*.aab
+*.apks
+
+# Local machine
+local.properties
+.idea/
+*.iml
+.DS_Store
+
+# Secrets and signing
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+.env*
+google-services.json
+keystore.properties
+
+# Private phone data
+recordings/
+*.wav
+*.m4a
+*.vcf
+*.db
+*.log
+*.hprof
