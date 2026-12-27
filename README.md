@@ -110,7 +110,7 @@ app/src/main/
     agent/CallAgent.kt       AI on a call: start, take over, lost connection, hang up
     agent/AgentSession.kt    Connects call audio to the AI and back
     agent/GeminiLive.kt      Speech-to-speech WebSocket session
-    agent/AgentPrompt.kt     What the AI is told (Hindi)
+    agent/AgentPrompt.kt     Loads what the AI is told; the text itself is not in git
     agent/CallCapture.kt     One capture of the call, shared by recorder and AI
     agent/CallVoice.kt       Plays the AI's voice into the call (Telephony Tx)
     agent/CallMemory.kt      Last 5 minutes of the call, in memory only
@@ -130,7 +130,7 @@ Uses Gemini Live, a speech-to-speech model, directly from the phone.
 
 Live captions show during the call. Afterwards the **AI calls** tab has a summary and the whole
 conversation. While the AI talks, your microphone is muted and its voice goes straight into the
-call, which needs `MODIFY_PHONE_STATE` from the privapp allowlist. The AI introduces itself as an AI.
+call, which needs `MODIFY_PHONE_STATE` from the privapp allowlist. The AI speaks as you.
 
 **Setup:** put your own [Gemini API key](https://aistudio.google.com/apikey) in `local.properties`,
 which git ignores, and build:
@@ -141,11 +141,12 @@ gemini.key=YOUR_KEY
 
 - Without a key the app builds and works, but without the AI.
 - **The key is built into the APK and can be extracted from it. Don't share an APK built with your key.**
-- The assistant's name and greeting are in `AgentPrompt.kt`; change them to yours.
+- Without `private/assets/agent_prompt.json` (not in git) the AI uses a short default prompt. The
+  format is the `DEFAULT` text in `AgentPrompt.kt`.
 
 **Privacy:** call audio goes to Google only when you use the AI, including up to the last 5 minutes
 of the call if you tap Give to AI. On Gemini's free tier Google may use it to improve its products.
-Tell the other person, and check the law on recording and AI calls where you live.
+Check the law on recording and AI calls where you live.
 
 ## How privileged recording works
 

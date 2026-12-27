@@ -16,6 +16,7 @@ class GeminiLive(
     private val key: String,
     private val prompt: String,
     private val opening: String,
+    private val voice: String,
     private val listener: Listener,
 ) : WebSocketListener() {
     interface Listener {
@@ -54,7 +55,7 @@ class GeminiLive(
     }
 
     override fun onOpen(webSocket: WebSocket, response: Response) {
-        val voice = JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", VOICE))
+        val voiceConfig = JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", voice))
         val endCall = JSONObject().put("name", "end_call")
             .put("description", "Hangs up the phone call. Use only after you have said goodbye.")
             .put("behavior", "NON_BLOCKING")
@@ -63,7 +64,8 @@ class GeminiLive(
             .put(
                 "generationConfig",
                 JSONObject().put("responseModalities", JSONArray().put("AUDIO"))
-                    .put("speechConfig", JSONObject().put("voiceConfig", voice))
+                    .put("temperature", TEMPERATURE)
+                    .put("speechConfig", JSONObject().put("voiceConfig", voiceConfig))
             )
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt))))
             .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", JSONArray().put(endCall))))
@@ -121,12 +123,15 @@ class GeminiLive(
         listener.onClosed(reason)
     }
 
-    private companion object {
-        const val MODEL = "gemini-live-1"
+    companion object {
         const val VOICE = "Zephyr"
-        const val URL = "https://generativelanguage.googleapis.com/ws/" +
+        private const val MODEL = "gemini-live-1"
+
+        /** Below the default, so the agent keeps to how the prompt says to address people. */
+        private const val TEMPERATURE = 0.5
+        private const val URL = "https://generativelanguage.googleapis.com/ws/" +
             "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
-        val client: OkHttpClient by lazy {
+        private val client: OkHttpClient by lazy {
             OkHttpClient.Builder().connectTimeout(6, TimeUnit.SECONDS).pingInterval(5, TimeUnit.SECONDS).build()
         }
     }

@@ -19,6 +19,7 @@ import com.anas.pulsedialer.ContactStore
 import com.anas.pulsedialer.PulseApp
 import com.anas.pulsedialer.R
 import com.anas.pulsedialer.call.CallManager
+import com.anas.pulsedialer.voice.VoiceChanger
 
 /**
  * Lets the AI talk on a live call and gives the call back to the user. While the AI is on, the
@@ -219,9 +220,10 @@ object CallAgent {
 
     private fun connect(ctx: Context, mode: AgentPrompt.Mode, note: String) {
         lateinit var s: AgentSession
+        val prompt = AgentPrompt.load(ctx, male = VoiceChanger.chosen(ctx)?.optBoolean("male") ?: false)
         fun onMain(block: () -> Unit) = main.post { if (session === s) block() }
         s = AgentSession(
-            ctx, BuildConfig.GEMINI_KEY, AgentPrompt.build(mode, note, transcript.toString().trim()), AgentPrompt.OPENING,
+            ctx, BuildConfig.GEMINI_KEY, prompt.build(mode, note, transcript.toString().trim()), prompt.opening,
             object : AgentSession.Listener {
                 override fun onReady() {
                     onMain {
@@ -302,7 +304,7 @@ object CallAgent {
         try {
             val v = CallVoice(ctx) { main.post { if (state == State.LOST) call?.disconnect() } }
             farewell = v
-            val pcm = ctx.resources.openRawResource(R.raw.agent_farewell).use { it.readBytes() }
+            val pcm = VoiceChanger.chosen(ctx)?.let { VoiceChanger.clip(ctx, "farewell.pcm") } ?: ctx.resources.openRawResource(R.raw.agent_farewell).use { it.readBytes() }
             v.play(pcm)
             main.postDelayed({ if (farewell === v) call?.disconnect() }, pcm.size / 48L + 700)
         } catch (_: Exception) {

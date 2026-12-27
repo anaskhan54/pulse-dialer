@@ -38,7 +38,10 @@ import android.widget.Toast
 import com.anas.pulsedialer.agent.AiCallActivity
 import com.anas.pulsedialer.agent.AiCallStore
 import com.anas.pulsedialer.agent.CallAgent
+import com.anas.pulsedialer.agent.GeminiLive
 import com.anas.pulsedialer.ui.AiCallsAdapter
+import com.anas.pulsedialer.voice.VoiceChanger
+import com.anas.pulsedialer.voice.VoicePreview
 import com.anas.pulsedialer.ui.MenuAction
 import com.anas.pulsedialer.ui.instructionDialog
 import com.anas.pulsedialer.ui.numberMenu
@@ -1011,6 +1014,21 @@ class MainActivity : Activity() {
         }
         addRow("Auto-record calls", autoSwitch)
 
+        // AI voice row, only when there is another voice to choose
+        VoiceChanger.installed(this)?.optString("name")?.let { name ->
+            addRow("AI voice", TextView(this).apply {
+                text = if (app.prefs.changedAiVoice) name else GeminiLive.VOICE
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setTextColor(color(R.color.accent))
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setPadding(dp(10), dp(6), dp(2), dp(6))
+                setOnClickListener {
+                    dialog.dismiss()
+                    chooseAiVoice(name)
+                }
+            })
+        }
+
         // Permissions row
         val missing = missingPermissions()
         val permValue = TextView(this).apply {
@@ -1080,6 +1098,28 @@ class MainActivity : Activity() {
             dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
         }
         dialog.show()
+    }
+
+    private fun chooseAiVoice(name: String) {
+        settingsDialog = AlertDialog.Builder(this, R.style.DialogTheme)
+            .setTitle("AI voice on calls")
+            .setSingleChoiceItems(arrayOf(name, GeminiLive.VOICE), if (app.prefs.changedAiVoice) 0 else 1) { _, i ->
+                app.prefs.changedAiVoice = i == 0
+            }
+            .setPositiveButton("Done", null)
+            .setNeutralButton("Hear $name", null)
+            .show()
+            .apply {
+                getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { b ->
+                    b.isEnabled = false
+                    VoicePreview.play(this@MainActivity) { problem ->
+                        runOnUiThread {
+                            b.isEnabled = true
+                            if (problem != null) Toast.makeText(applicationContext, problem, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
     }
 
     private fun hideKeyboard() {
