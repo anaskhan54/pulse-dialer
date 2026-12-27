@@ -33,3 +33,10 @@ recordings/
 *.db
 *.log
 *.hprof
+
+# Private: the AI prompt, voice models and voice recordings
+/private/
+*.onnx
+*.pth
+*.mlmodelc
+*.pcm
